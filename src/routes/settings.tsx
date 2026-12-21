@@ -5,6 +5,7 @@ import {GitIgnoreManager} from "../components/GitIgnoreManager.tsx";
 import {SystemPromptManager} from "../components/SystemPromptManager.tsx";
 import {useMediaQuery} from "@mantine/hooks";
 import {UpdateManager} from "../components/UpdateManager.tsx";
+import {SettingsManager} from "../components/SettingsManager.tsx";
 
 const Settings = () => {
     const theme = useMantineTheme();
@@ -55,7 +56,7 @@ const Settings = () => {
             </Tabs.Panel>
 
             <Tabs.Panel p="md" value="settings">
-                Settings tab content
+                <SettingsManager/>
             </Tabs.Panel>
         </Tabs>
     );
