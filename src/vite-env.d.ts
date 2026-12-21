@@ -7,6 +7,7 @@ interface ImportMetaEnv {
     readonly VITE_CONTEXTS_PATH: string
     readonly VITE_SESSION_PATH: string
     readonly VITE_GITHUB_REPO_URL: string
+    readonly VITE_MAX_FILE_SIZE_KB: string
 }
 
 interface ImportMeta {

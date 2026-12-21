@@ -23,6 +23,7 @@ import {BaseDirectory, readTextFile, stat} from "@tauri-apps/plugin-fs";
 import {useDebouncedValue, useMediaQuery} from "@mantine/hooks";
 import {estimateTokens} from "../helpers/TokenCounter.ts";
 import {readTextFileWithDetectedEncoding} from "../helpers/EncodingManager.ts";
+import {formatFileSize, loadMaxFileSizeKb, subscribeMaxFileSizeKb} from "../helpers/AppSettings.ts";
 import type {FileInfo} from "../models/FileInfo.ts";
 import {ContentComposer} from "./ContentComposer.tsx";
 import {FileViewer} from "./FileViewer.tsx";
@@ -38,7 +39,6 @@ import {LoadingScreen} from "./LoadingScreen.tsx";
 const PROMPTS_PATH = import.meta.env.VITE_SYSTEM_PROMPTS_PATH ?? 'FileCollector/system_prompts.json';
 const parsedBaseDir = parseInt(import.meta.env.VITE_FILE_BASE_PATH ?? '', 10);
 const BASE_DIR = (Number.isNaN(parsedBaseDir) ? 21 : parsedBaseDir) as BaseDirectory;
-const MAX_FILE_SIZE_BYTES = 200_000;
 
 interface FileManagerProps {
     data: DefinedTreeNode[];
@@ -104,6 +104,7 @@ export const FileManager = ({
     const [systemPrompts, setSystemPrompts] = useState<SystemPromptItem[]>([]);
     const [selectedSystemPromptId, setSelectedSystemPromptId] = useState<string | null>(null);
     const [userPrompt, setUserPrompt] = useState('');
+    const [maxFileSizeKb, setMaxFileSizeKb] = useState(() => loadMaxFileSizeKb());
     const [debouncedUserPrompt] = useDebouncedValue(userPrompt, 1000);
     const [composedTotalTokens, setComposedTotalTokens] = useState(0);
     const [isPreviewVisible, setIsPreviewVisible] = useState(false);
@@ -130,6 +131,8 @@ export const FileManager = ({
         return () => worker.terminate();
     }, []);
 
+    useEffect(() => subscribeMaxFileSizeKb(setMaxFileSizeKb), []);
+
     useEffect(() => {
         const getSystemPrompts = async () => {
             try {
@@ -143,16 +146,17 @@ export const FileManager = ({
         getSystemPrompts();
     }, []);
 
-    const processFiles = useCallback((paths: string[]) => {
+    const processFiles = useCallback((paths: string[], limitKb: number) => {
         if (!workerRef.current) return;
         jobCounterRef.current += 1;
         const currentJobId = jobCounterRef.current;
+        const limitBytes = limitKb * 1000;
 
         paths.forEach(async (path) => {
             try {
                 const meta = await stat(path);
-                if (meta.size > MAX_FILE_SIZE_BYTES) {
-                    throw new Error(`File is too large (over ${MAX_FILE_SIZE_BYTES / 1000} KB).`);
+                if (meta.size > limitBytes) {
+                    throw new Error(`File is too large (${formatFileSize(meta.size)}; limit ${formatFileSize(limitBytes)}).`);
                 }
 
                 const content = await readTextFileWithDetectedEncoding(path);
@@ -182,7 +186,7 @@ export const FileManager = ({
             }
             return pendingFiles;
         });
-        processFiles(paths);
+        processFiles(paths, maxFileSizeKb);
     };
 
 
@@ -203,14 +207,43 @@ export const FileManager = ({
         });
 
         if (addedPaths.length > 0) {
-            processFiles(addedPaths);
+            processFiles(addedPaths, maxFileSizeKb);
         }
 
         if (selectedFilePath && removedPaths.includes(selectedFilePath)) {
             setSelectedFilePath(null);
         }
 
-    }, [checkedItems, files, selectedFilePath, processFiles]);
+    }, [checkedItems, files, selectedFilePath, processFiles, maxFileSizeKb]);
+
+    // Retry files that were skipped only because they exceeded the old limit.
+    // Runs only when the limit itself changes (tracked separately from `files`)
+    // so a file that still exceeds the new limit fails once and stays in error
+    // instead of looping processing -> error -> processing.
+    const previousLimitKbRef = useRef(maxFileSizeKb);
+    useEffect(() => {
+        const previousLimitKb = previousLimitKbRef.current;
+        if (previousLimitKb === maxFileSizeKb) return;
+        previousLimitKbRef.current = maxFileSizeKb;
+
+        const oversizedPaths = Array.from(files.values())
+            .filter(file => file.status === 'error' && file.error?.startsWith('File is too large'))
+            .map(file => file.path);
+
+        if (oversizedPaths.length === 0) return;
+
+        setFiles(prev => {
+            const next = new Map(prev);
+            oversizedPaths.forEach(path => {
+                const current = next.get(path);
+                if (current) next.set(path, {...current, status: 'processing', error: undefined});
+            });
+            return next;
+        });
+        processFiles(oversizedPaths, maxFileSizeKb);
+        // `files` is intentionally read, not a dependency: only limit changes retrigger.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [maxFileSizeKb, processFiles]);
 
 
     useEffect(() => {

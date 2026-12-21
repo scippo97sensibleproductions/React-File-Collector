@@ -1,14 +1,13 @@
 import {createFileRoute} from '@tanstack/react-router';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {BaseDirectory, type DirEntry, readDir, exists} from '@tauri-apps/plugin-fs';
-import {join} from '@tauri-apps/api/path';
+import {BaseDirectory, exists} from '@tauri-apps/plugin-fs';
+import {invoke} from '@tauri-apps/api/core';
 import {open as openDialog} from '@tauri-apps/plugin-dialog';
 import {useDebouncedValue} from '@mantine/hooks';
 import {notifications} from '@mantine/notifications';
 import {FileManager} from '../components/FileManager.tsx';
 import type {GitIgnoreItem} from '../models/GitIgnoreItem.ts';
 import {DefinedTreeNode} from '../models/tree.ts';
-import IgnoreWorker from '../workers/ignore.worker.ts?worker';
 import {
     loadLastActivePath,
     loadSelectionsForPath,
@@ -20,15 +19,9 @@ const GITIGNORE_PATH = import.meta.env.VITE_GITIGNORE_PATH ?? 'FileCollector/git
 const parsedBaseDir = parseInt(import.meta.env.VITE_FILE_BASE_PATH ?? '', 10);
 const BASE_DIR = (Number.isNaN(parsedBaseDir) ? 21 : parsedBaseDir) as BaseDirectory;
 
-interface WorkerEntry {
-    path: string;
-    name: string;
-    isDirectory: boolean;
-}
-
-interface FilterResult {
-    files: WorkerEntry[];
-    dirs: WorkerEntry[];
+interface ScanResult {
+    tree: DefinedTreeNode[];
+    files: { label: string; value: string }[];
 }
 
 async function fetchGitIgnoreItems(): Promise<GitIgnoreItem[]> {
@@ -55,83 +48,21 @@ const IndexComponent = () => {
     const [debouncedCheckedItems] = useDebouncedValue(checkedItems, 1000);
 
     const abortControllerRef = useRef<AbortController | null>(null);
-    const workerRef = useRef<Worker | null>(null);
-    const jobCounterRef = useRef(0);
-    const pendingJobsRef = useRef(new Map<number, (result: FilterResult) => void>());
-
-    const filterEntriesWithWorker = (entries: WorkerEntry[], gitIgnoreItems: GitIgnoreItem[], rootPath: string): Promise<FilterResult> => {
-        const id = jobCounterRef.current++;
-        const worker = workerRef.current;
-        if (!worker) return Promise.resolve({files: [], dirs: []});
-
-        return new Promise((resolve) => {
-            pendingJobsRef.current.set(id, resolve);
-            worker.postMessage({
-                id,
-                entries,
-                gitIgnoreItems,
-                rootPath,
-            });
-        });
-    };
 
     const buildFileTree = useCallback(async (
-        currentPath: string,
         rootPath: string,
         gitIgnoreItems: GitIgnoreItem[],
         signal: AbortSignal
-    ): Promise<{
-        tree: DefinedTreeNode[],
-        allFiles: { label: string; value: string }[]
-    }> => {
+    ): Promise<ScanResult> => {
         if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
 
-        let entries: DirEntry[];
-        try {
-            entries = await readDir(currentPath);
-        } catch (e) {
-            console.warn(`Failed to read directory ${currentPath}:`, e);
-            return {tree: [], allFiles: []};
-        }
-
-        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-
-        const workerEntries = await Promise.all(
-            entries.map(async (entry) => ({
-                name: entry.name,
-                isDirectory: entry.isDirectory,
-                path: await join(currentPath, entry.name),
-            }))
-        );
-
-        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-
-        const {files: filteredFiles, dirs: filteredDirs} = await filterEntriesWithWorker(workerEntries, gitIgnoreItems, rootPath);
-
-        const allFoundFiles: { label: string; value: string }[] = filteredFiles.map(f => ({
-            label: f.name,
-            value: f.path
-        }));
-        const nodes: DefinedTreeNode[] = filteredFiles.map(f => ({label: f.name, value: f.path}));
-
-        for (const dir of filteredDirs) {
-            if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-            const result = await buildFileTree(dir.path, rootPath, gitIgnoreItems, signal);
-            const {tree: children, allFiles: childFiles} = result;
-            if (children.length > 0) {
-                nodes.push({value: dir.path, label: dir.name, children});
-                allFoundFiles.push(...childFiles);
-            }
-        }
-
-        nodes.sort((a, b) => {
-            const aIsFolder = !!a.children;
-            const bIsFolder = !!b.children;
-            if (aIsFolder !== bIsFolder) return aIsFolder ? -1 : 1;
-            return a.label.localeCompare(b.label);
+        // Single native scan: parallel walk in Rust honoring .gitignore,
+        // the global pattern list, and a built-in noise skip list.
+        const globalPatterns = gitIgnoreItems.map(i => i.pattern).filter(p => typeof p === 'string' && p.trim().length > 0);
+        return invoke<ScanResult>('scan_file_tree', {
+            root: rootPath,
+            globalPatterns,
         });
-
-        return {tree: nodes, allFiles: allFoundFiles};
     }, []);
 
     const handleAbort = useCallback(() => {
@@ -164,7 +95,7 @@ const IndexComponent = () => {
             const gitIgnoreItems = await fetchGitIgnoreItems();
             if (controller.signal.aborted) return;
 
-            const {tree, allFiles} = await buildFileTree(selectedPath, selectedPath, gitIgnoreItems, controller.signal);
+            const {tree, files: allFiles} = await buildFileTree(selectedPath, gitIgnoreItems, controller.signal);
 
             if (controller.signal.aborted) return;
 
@@ -192,19 +123,6 @@ const IndexComponent = () => {
     }, [buildFileTree]);
 
     useEffect(() => {
-        const worker = new IgnoreWorker();
-        workerRef.current = worker;
-
-        worker.onmessage = (event: MessageEvent<{ id: number; result: FilterResult }>) => {
-            const {id, result} = event.data;
-            const pendingJobs = pendingJobsRef.current;
-            if (pendingJobs.has(id)) {
-                const resolve = pendingJobs.get(id);
-                resolve?.(result);
-                pendingJobs.delete(id);
-            }
-        };
-
         const restoreLastSession = async () => {
             const lastPath = await loadLastActivePath();
             if (lastPath && await exists(lastPath)) {
@@ -220,7 +138,6 @@ const IndexComponent = () => {
             if (abortControllerRef.current) {
                 abortControllerRef.current.abort();
             }
-            worker.terminate();
         };
     }, [loadDirectory]);
 

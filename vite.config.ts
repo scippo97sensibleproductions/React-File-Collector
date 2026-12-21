@@ -1,9 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { inspectAttr } from 'kimi-plugin-inspect-react';
-import { ViteImageOptimizer } from 'vite-plugin-image-optimizer';
-import compression from 'vite-plugin-compression';
+import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -12,51 +10,11 @@ export default defineConfig({
     },
     base: './',
     plugins: [
-        inspectAttr(),
+        TanStackRouterVite({
+            target: 'react',
+            autoCodeSplitting: true,
+        }),
         react({
-        }),
-        ViteImageOptimizer({
-            png: { quality: 80 },
-            jpeg: { quality: 80 },
-            webp: { quality: 80 },
-            avif: { quality: 70 },
-            svg: {
-                multipass: true,
-                plugins: [
-                    {
-                        name: 'preset-default',
-                        params: {
-                            overrides: {
-                                cleanupNumericValues: false,
-                                cleanupIds: {
-                                    minify: false,
-                                    remove: false,
-                                },
-                                convertPathData: false,
-                            },
-                        },
-                    },
-                    'sortAttrs',
-                    {
-                        name: 'addAttributesToSVGElement',
-                        params: {
-                            attributes: [{ xmlns: 'http://www.w3.org/2000/svg' }],
-                        },
-                    },
-                ],
-            }
-        }),
-        compression({
-            algorithm: 'gzip',
-            ext: '.gz',
-            threshold: 1024,
-            deleteOriginFile: false,
-        }),
-        compression({
-            algorithm: 'brotliCompress',
-            ext: '.br',
-            threshold: 1024,
-            deleteOriginFile: false,
         }),
     ],
     resolve: {

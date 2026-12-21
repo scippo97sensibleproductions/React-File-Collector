@@ -30,6 +30,11 @@ const reactConfig: Linter.Config = {
         ...reactHooks.configs.recommended.rules,
         "react/prop-types": "off",
         "react-hooks/exhaustive-deps": "error",
+        // eslint-plugin-react-hooks v7 compiler-era rules flag pre-existing
+        // patterns (sync setState in effects, recursive useCallback). Warn
+        // rather than block; revisit when refactoring those components.
+        "react-hooks/set-state-in-effect": "warn",
+        "react-hooks/immutability": "warn",
         "react/function-component-definition": [
             "error",
             { namedComponents: "arrow-function" },
