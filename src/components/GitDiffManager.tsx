@@ -517,7 +517,7 @@ export const GitDiffManager = () => {
                     />
                 </Group>
 
-                <Collapse in={filtersVisible}>
+                <Collapse expanded={filtersVisible}>
                     <Group grow align="flex-end">
                         <Select
                             clearable
