@@ -1,6 +1,6 @@
 # 📄 File Collector
 
-[![Build Status](https://github.com/scippo97sensibleproductions/FileCollectorReact/actions/workflows/build-windows.yml/badge.svg)](https://github.com/scippo97sensibleproductions/FileCollectorReact/actions/workflows/build-windows.yml)
+[![Build Status](https://github.com/scippo97sensibleproductions/React-File-Collector/actions/workflows/build-windows.yml/badge.svg)](https://github.com/scippo97sensibleproductions/React-File-Collector/actions/workflows/build-windows.yml)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -32,7 +32,7 @@ Using File Collector is a simple, three-step process:
 
 ### ⬇️ Installation
 
-You can download the latest version for your operating system from the **[GitHub Releases](https://github.com/scippo97sensibleproductions/FileCollectorReact/releases)** page.
+You can download the latest version for your operating system from the **[GitHub Releases](https://github.com/scippo97sensibleproductions/React-File-Collector/releases)** page.
 
 -   **Windows:** Download the `.msi` installer.
 -   **macOS:** Download the `.dmg` disk image.
@@ -54,8 +54,8 @@ Ensure you have the necessary prerequisites for Tauri v2 development installed. 
 
 1.  **Clone the repository:**
     ```sh
-    git clone https://github.com/scippo97sensibleproductions/file-collector.git
-    cd file-collector
+    git clone https://github.com/scippo97sensibleproductions/React-File-Collector.git
+    cd React-File-Collector
     ```
 
 2.  **Install frontend dependencies:**
@@ -83,8 +83,8 @@ The installers and executables will be located in `src-tauri/target/release/bund
 
 This project is open source and contributions are welcome!
 
--   **Found a bug?** Please [open an issue](https://github.com/scippo97sensibleproductions/FileCollectorReact/issues/new).
--   **Have a feature idea?** We'd love to hear it! Feel free to [start a discussion](https://github.com/scippo97sensibleproductions/FileCollectorReact/discussions).
+-   **Found a bug?** Please [open an issue](https://github.com/scippo97sensibleproductions/React-File-Collector/issues/new).
+-   **Have a feature idea?** We'd love to hear it! Feel free to [start a discussion](https://github.com/scippo97sensibleproductions/React-File-Collector/discussions).
 -   **Want to contribute code?** Please fork the repository and submit a pull request.
 
 ### 📜 License
